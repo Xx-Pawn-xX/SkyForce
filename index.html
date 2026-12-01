@@ -1,0 +1,158 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport"
+    content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+
+  <meta name="theme-color" content="#030612">
+  <meta name="description"
+    content="SKYFORCE - A sequel to Void//Rush. Enter the battlefield.">
+
+  <title>SKYFORCE // VOID RUSH</title>
+</head>
+
+<body>
+
+  <div id="game-container"></div>
+
+  <div id="hud">
+
+    <header class="top-bar">
+
+      <div class="brand">
+        <span class="brand-icon">✦</span>
+
+        <div>
+          <h1>SKYFORCE</h1>
+          <span class="subtitle">A SEQUEL TO VOID//RUSH</span>
+        </div>
+      </div>
+
+      <div class="mission">
+        <span class="label">CURRENT OPERATION</span>
+        <strong>OPERATION: DEEP SPACE</strong>
+        <span class="mission-status">● ACTIVE</span>
+      </div>
+
+      <div class="score-box">
+        <span class="label">SCORE</span>
+        <strong id="score">000000</strong>
+      </div>
+
+    </header>
+
+    <div class="left-panel">
+
+      <div class="stat-card">
+        <span class="label">HULL INTEGRITY</span>
+
+        <div class="health-track">
+          <div id="health-fill"></div>
+        </div>
+
+        <strong id="health-text">100%</strong>
+      </div>
+
+      <div class="stat-card">
+        <span class="label">ELIMINATIONS</span>
+        <strong id="kills">000</strong>
+      </div>
+
+      <div class="stat-card">
+        <span class="label">THREAT LEVEL</span>
+        <strong id="wave">01</strong>
+      </div>
+
+    </div>
+
+    <div class="right-panel">
+
+      <div class="weapon-card">
+        <span class="label">PRIMARY WEAPON</span>
+        <strong>PLASMA CANNON</strong>
+        <span class="weapon-status">● ONLINE</span>
+      </div>
+
+      <div class="weapon-card">
+        <span class="label">SHIP SYSTEM</span>
+        <strong>VX-01 PHANTOM</strong>
+        <span class="weapon-status">● STABLE</span>
+      </div>
+
+    </div>
+
+    <div id="start-screen" class="screen">
+
+      <div class="screen-content">
+
+        <span class="eyebrow">
+          VOID//RUSH UNIVERSE PRESENTS
+        </span>
+
+        <h2>SKY<span>FORCE</span></h2>
+
+        <p class="screen-description">
+          THE NEXT GENERATION OF SPACE COMBAT.
+        </p>
+
+        <div class="intro-line"></div>
+
+        <p class="story">
+          Humanity's outer colonies have gone silent.
+          An unidentified fleet has entered the sector.
+          You are the last line of defense.
+        </p>
+
+        <button id="start-button">
+          INITIALIZE MISSION <span>→</span>
+        </button>
+
+        <div class="controls-info">
+          <span>WASD / ARROWS — MOVE</span>
+          <span>SPACE — FIRE</span>
+          <span>SHIFT — BOOST</span>
+        </div>
+
+      </div>
+
+    </div>
+
+    <div id="game-over" class="screen hidden">
+
+      <div class="screen-content">
+
+        <span class="eyebrow">MISSION TERMINATED</span>
+
+        <h2>SHIP <span>DESTROYED</span></h2>
+
+        <p class="screen-description">
+          THE SECTOR HAS BEEN LOST.
+        </p>
+
+        <div class="final-score">
+          FINAL SCORE
+          <strong id="final-score">000000</strong>
+        </div>
+
+        <button id="restart-button">
+          REDEPLOY <span>→</span>
+        </button>
+
+      </div>
+
+    </div>
+
+    <div class="bottom-bar">
+      <span>SKYFORCE // VX-01</span>
+      <span>SECTOR 07 — UNKNOWN SPACE</span>
+      <span>BUILD 001.001</span>
+    </div>
+
+  </div>
+
+  <script type="module" src="/src/main.js"></script>
+
+</body>
+</html>
