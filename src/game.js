@@ -1,911 +1,697 @@
-
 import * as THREE from 'three';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 
 export class Game {
-  constructor(container) {
+  constructor({ container, onGameOver }) {
     this.container = container;
+    this.onGameOver = onGameOver;
 
     this.scene = new THREE.Scene();
-    this.scene.background = new THREE.Color(0x020510);
-    this.scene.fog = new THREE.FogExp2(0x040a1c, 0.008);
+    this.scene.background = new THREE.Color(0x050817);
+    this.scene.fog = new THREE.FogExp2(0x050817, 0.012);
 
     this.camera = new THREE.PerspectiveCamera(
-      48,
+      55,
       window.innerWidth / window.innerHeight,
       0.1,
-      250
+      150
     );
-
-    this.baseCameraPosition = new THREE.Vector3(0, 0, 24);
-    this.camera.position.copy(this.baseCameraPosition);
+    this.camera.position.set(0, 0, 18);
     this.camera.lookAt(0, 0, 0);
 
     this.renderer = new THREE.WebGLRenderer({
       antialias: true,
+      alpha: false,
       powerPreference: 'high-performance'
     });
 
-    this.renderer.setSize(window.innerWidth, window.innerHeight);
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    this.renderer.setSize(window.innerWidth, window.innerHeight);
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.25;
 
-    container.appendChild(this.renderer.domElement);
+    this.container.appendChild(this.renderer.domElement);
 
     this.composer = new EffectComposer(this.renderer);
     this.composer.addPass(new RenderPass(this.scene, this.camera));
-
-    this.bloom = new UnrealBloomPass(
-      new THREE.Vector2(window.innerWidth, window.innerHeight),
-      1.15,
-      0.7,
-      0.15
+    this.composer.addPass(
+      new UnrealBloomPass(
+        new THREE.Vector2(window.innerWidth, window.innerHeight),
+        0.8,
+        0.55,
+        0.12
+      )
     );
 
-    this.composer.addPass(this.bloom);
-
     this.clock = new THREE.Clock();
+    this.raycaster = new THREE.Raycaster();
+    this.pointer = new THREE.Vector2();
+    this.pointerWorld = new THREE.Vector3();
+    this.pointerPlane = new THREE.Plane(
+      new THREE.Vector3(0, 0, 1),
+      0
+    );
 
-    this.running = false;
-    this.gameOver = false;
-    this.disposed = false;
+    this.keys = {};
+    this.enemies = [];
+    this.playerBullets = [];
+    this.enemyBullets = [];
+    this.particles = [];
+    this.stars = [];
 
     this.score = 0;
     this.health = 100;
-    this.kills = 0;
     this.wave = 1;
-
+    this.running = false;
+    this.destroyed = false;
     this.elapsed = 0;
     this.spawnTimer = 0;
     this.fireTimer = 0;
     this.damageTimer = 0;
     this.shake = 0;
-
-    this.keys = {};
-    this.pointer = new THREE.Vector2();
     this.pointerActive = false;
     this.pointerDown = false;
-
-    this.raycaster = new THREE.Raycaster();
-    this.aimPlane = new THREE.Plane(
-      new THREE.Vector3(0, 0, 1),
-      0
-    );
-    this.aimPoint = new THREE.Vector3();
-
-    this.player = null;
-    this.stars = null;
-    this.planet = null;
-    this.nebula = null;
-
-    this.enemies = [];
-    this.playerBullets = [];
-    this.enemyBullets = [];
-    this.particles = [];
-    this.decorations = [];
+    this.spaceDown = false;
+    this.playerTarget = new THREE.Vector3(0, -5.2, 0);
 
     this.createLights();
     this.createBackground();
     this.createPlanet();
     this.createPlayer();
-
     this.bindEvents();
-    this.updateHUD();
+    this.resize();
 
     this.animate();
   }
 
-  // ==========================================
-  // LIGHTING
-  // ==========================================
-
   createLights() {
-    this.scene.add(
-      new THREE.AmbientLight(0x7799cc, 1.2)
-    );
+    this.scene.add(new THREE.AmbientLight(0x7895bd, 1.5));
 
-    const mainLight = new THREE.DirectionalLight(
-      0x8ddcff,
-      2.5
-    );
-
-    mainLight.position.set(-5, 8, 15);
-    this.scene.add(mainLight);
-
-    const blueLight = new THREE.PointLight(
-      0x007bff,
-      45,
-      45
-    );
-
-    blueLight.position.set(-10, 3, 5);
+    const blueLight = new THREE.PointLight(0x168cff, 90, 45);
+    blueLight.position.set(-7, 3, 8);
     this.scene.add(blueLight);
 
-    const purpleLight = new THREE.PointLight(
-      0x712bff,
-      35,
-      40
-    );
-
-    purpleLight.position.set(10, -5, 2);
-    this.scene.add(purpleLight);
+    const cyanLight = new THREE.PointLight(0x20eaff, 65, 35);
+    cyanLight.position.set(7, -4, 6);
+    this.scene.add(cyanLight);
   }
 
-  // ==========================================
-  // SPACE ENVIRONMENT
-  // ==========================================
-
   createBackground() {
-    const starCount = 4500;
-    const positions = new Float32Array(starCount * 3);
-    const colors = new Float32Array(starCount * 3);
+    const starGeometry = new THREE.BufferGeometry();
+    const positions = [];
+    const colors = [];
 
-    for (let i = 0; i < starCount; i++) {
-      positions[i * 3] = (Math.random() - 0.5) * 100;
-      positions[i * 3 + 1] = (Math.random() - 0.5) * 100;
-      positions[i * 3 + 2] = -Math.random() * 65;
+    for (let i = 0; i < 1800; i++) {
+      positions.push(
+        (Math.random() - 0.5) * 55,
+        (Math.random() - 0.5) * 75,
+        -Math.random() * 35 - 4
+      );
 
-      const brightness = 0.65 + Math.random() * 0.35;
-
-      colors[i * 3] = brightness * 0.7;
-      colors[i * 3 + 1] = brightness * 0.85;
-      colors[i * 3 + 2] = brightness;
+      const tint = Math.random();
+      colors.push(
+        0.45 + tint * 0.45,
+        0.62 + tint * 0.35,
+        0.85 + tint * 0.15
+      );
     }
 
-    const geometry = new THREE.BufferGeometry();
-
-    geometry.setAttribute(
+    starGeometry.setAttribute(
       'position',
-      new THREE.BufferAttribute(positions, 3)
+      new THREE.Float32BufferAttribute(positions, 3)
     );
-
-    geometry.setAttribute(
+    starGeometry.setAttribute(
       'color',
-      new THREE.BufferAttribute(colors, 3)
+      new THREE.Float32BufferAttribute(colors, 3)
     );
 
-    const material = new THREE.PointsMaterial({
-      size: 0.14,
+    const starMaterial = new THREE.PointsMaterial({
+      size: 0.075,
       vertexColors: true,
       transparent: true,
       opacity: 0.9,
       sizeAttenuation: true
     });
 
-    this.stars = new THREE.Points(geometry, material);
-    this.scene.add(this.stars);
+    this.starField = new THREE.Points(starGeometry, starMaterial);
+    this.scene.add(this.starField);
 
-    // Procedural nebula
+    const nebulaMaterial = new THREE.MeshBasicMaterial({
+      color: 0x112b68,
+      transparent: true,
+      opacity: 0.15,
+      side: THREE.DoubleSide,
+      depthWrite: false
+    });
 
-    const canvas = document.createElement('canvas');
-    canvas.width = 512;
-    canvas.height = 512;
-
-    const ctx = canvas.getContext('2d');
-
-    const gradient = ctx.createRadialGradient(
-      256, 256, 10,
-      256, 256, 250
-    );
-
-    gradient.addColorStop(0, 'rgba(20,65,160,0.40)');
-    gradient.addColorStop(0.35, 'rgba(70,20,150,0.23)');
-    gradient.addColorStop(0.7, 'rgba(10,40,100,0.10)');
-    gradient.addColorStop(1, 'rgba(0,0,0,0)');
-
-    ctx.fillStyle = gradient;
-    ctx.fillRect(0, 0, 512, 512);
-
-    // Additional cloud formations
-
-    for (let i = 0; i < 35; i++) {
-      const x = Math.random() * 512;
-      const y = Math.random() * 512;
-      const radius = 20 + Math.random() * 90;
-
-      const cloud = ctx.createRadialGradient(
-        x, y, 0,
-        x, y, radius
+    for (let i = 0; i < 7; i++) {
+      const nebula = new THREE.Mesh(
+        new THREE.CircleGeometry(3 + Math.random() * 4, 48),
+        nebulaMaterial.clone()
       );
 
-      cloud.addColorStop(0, 'rgba(30,90,220,0.10)');
-      cloud.addColorStop(1, 'rgba(0,0,0,0)');
-
-      ctx.fillStyle = cloud;
-      ctx.fillRect(
-        x - radius,
-        y - radius,
-        radius * 2,
-        radius * 2
+      nebula.position.set(
+        (Math.random() - 0.5) * 25,
+        (Math.random() - 0.5) * 28,
+        -12 - Math.random() * 8
       );
-    }
-
-    const texture = new THREE.CanvasTexture(canvas);
-
-    const nebula = new THREE.Mesh(
-      new THREE.PlaneGeometry(90, 90),
-      new THREE.MeshBasicMaterial({
-        map: texture,
-        transparent: true,
-        depthWrite: false,
-        opacity: 0.9
-      })
-    );
-
-    nebula.position.z = -35;
-    this.scene.add(nebula);
-    this.nebula = nebula;
-
-    // Distant asteroids
-
-    for (let i = 0; i < 35; i++) {
-      const asteroid = new THREE.Mesh(
-        new THREE.IcosahedronGeometry(
-          Math.random() * 0.7 + 0.2,
-          1
-        ),
-        new THREE.MeshStandardMaterial({
-          color: 0x263e65,
-          metalness: 0.8,
-          roughness: 0.65,
-          emissive: 0x07142d,
-          emissiveIntensity: 0.5
-        })
-      );
-
-      asteroid.position.set(
-        (Math.random() - 0.5) * 50,
-        (Math.random() - 0.5) * 50,
-        -Math.random() * 20 - 5
-      );
-
-      asteroid.rotation.set(
-        Math.random() * 3,
-        Math.random() * 3,
-        Math.random() * 3
-      );
-
-      asteroid.scale.set(
-        1 + Math.random(),
+      nebula.scale.set(
+        1.3 + Math.random(),
         0.5 + Math.random(),
-        0.7 + Math.random()
+        1
       );
-
-      this.scene.add(asteroid);
-      this.decorations.push(asteroid);
+      this.scene.add(nebula);
     }
   }
 
-  // ==========================================
-  // PLANET
-  // ==========================================
-
   createPlanet() {
-    const planet = new THREE.Mesh(
-      new THREE.SphereGeometry(5, 64, 64),
+    const planet = new THREE.Group();
+
+    const sphere = new THREE.Mesh(
+      new THREE.SphereGeometry(3.2, 48, 48),
       new THREE.MeshStandardMaterial({
-        color: 0x152c61,
-        roughness: 0.9,
-        metalness: 0.1,
-        emissive: 0x101b5a,
-        emissiveIntensity: 0.5
+        color: 0x142d62,
+        roughness: 0.85,
+        metalness: 0.15,
+        emissive: 0x071a48,
+        emissiveIntensity: 0.7
       })
     );
 
-    planet.position.set(13, 9, -18);
-
-    this.scene.add(planet);
-    this.planet = planet;
+    planet.add(sphere);
 
     const atmosphere = new THREE.Mesh(
-      new THREE.SphereGeometry(5.2, 64, 64),
+      new THREE.SphereGeometry(3.32, 48, 48),
       new THREE.MeshBasicMaterial({
-        color: 0x167bff,
+        color: 0x258cff,
         transparent: true,
-        opacity: 0.09,
+        opacity: 0.16,
         side: THREE.BackSide
       })
     );
 
     planet.add(atmosphere);
-  }
-
-  // ==========================================
-  // SHIP MODELS
-  // ==========================================
-
-  createShip(color, enemy = false) {
-    const group = new THREE.Group();
-
-    const shape = new THREE.Shape();
-
-    shape.moveTo(0, 1.45);
-    shape.lineTo(0.3, 0.55);
-    shape.lineTo(1.45, -0.5);
-    shape.lineTo(1.2, -0.85);
-    shape.lineTo(0.35, -0.55);
-    shape.lineTo(0.2, -1.05);
-    shape.lineTo(0, -0.85);
-    shape.lineTo(-0.2, -1.05);
-    shape.lineTo(-0.35, -0.55);
-    shape.lineTo(-1.2, -0.85);
-    shape.lineTo(-1.45, -0.5);
-    shape.lineTo(-0.3, 0.55);
-    shape.closePath();
-
-    const bodyGeometry = new THREE.ExtrudeGeometry(
-      shape,
-      {
-        depth: 0.38,
-        bevelEnabled: true,
-        bevelSegments: 3,
-        bevelSize: 0.07,
-        bevelThickness: 0.07
-      }
-    );
-
-    bodyGeometry.center();
-
-    const body = new THREE.Mesh(
-      bodyGeometry,
-      new THREE.MeshStandardMaterial({
-        color,
-        metalness: 0.85,
-        roughness: 0.23,
-        emissive: color,
-        emissiveIntensity: 0.15
-      })
-    );
-
-    group.add(body);
-
-    // Cockpit
-
-    const cockpit = new THREE.Mesh(
-      new THREE.SphereGeometry(0.29, 24, 24),
-      new THREE.MeshPhysicalMaterial({
-        color: enemy ? 0xff3030 : 0x00dfff,
-        metalness: 0.3,
-        roughness: 0.08,
-        transmission: 0.2,
-        emissive: enemy ? 0x7d0000 : 0x006aff,
-        emissiveIntensity: 1.5
-      })
-    );
-
-    cockpit.scale.set(0.7, 1.3, 0.7);
-    cockpit.position.set(0, 0.2, 0.28);
-    group.add(cockpit);
-
-    // Engine flame
-
-    const engine = new THREE.Mesh(
-      new THREE.ConeGeometry(0.22, 1.15, 16),
-      new THREE.MeshBasicMaterial({
-        color: enemy ? 0xff2800 : 0x00cfff
-      })
-    );
-
-    engine.rotation.x = Math.PI;
-    engine.position.set(0, -1.05, 0);
-    group.add(engine);
-
-    const engineLight = new THREE.PointLight(
-      enemy ? 0xff2600 : 0x00bfff,
-      enemy ? 2 : 5,
-      6
-    );
-
-    engineLight.position.set(0, -1, 0.4);
-    group.add(engineLight);
-
-    // Wing energy strips
-
-    for (const side of [-1, 1]) {
-      const strip = new THREE.Mesh(
-        new THREE.BoxGeometry(0.055, 0.85, 0.08),
-        new THREE.MeshBasicMaterial({
-          color: enemy ? 0xff5555 : 0x00eaff
-        })
-      );
-
-      strip.position.set(side * 0.85, -0.3, 0.25);
-      group.add(strip);
-    }
-
-    if (enemy) {
-      group.rotation.z = Math.PI;
-    }
-
-    group.userData.engine = engine;
-    group.userData.enemy = enemy;
-
-    return group;
+    planet.position.set(8.5, 6.5, -8);
+    planet.rotation.set(0.3, 0.4, 0.2);
+    this.scene.add(planet);
+    this.planet = planet;
   }
 
   createPlayer() {
-    this.player = this.createShip(0x183e80);
-    this.player.scale.setScalar(1.05);
-    this.player.position.set(0, -7, 0);
+    this.player = new THREE.Group();
 
+    const bodyMaterial = new THREE.MeshStandardMaterial({
+      color: 0xb9e8ff,
+      metalness: 0.85,
+      roughness: 0.2,
+      emissive: 0x0b4e83,
+      emissiveIntensity: 0.65
+    });
+
+    const darkMaterial = new THREE.MeshStandardMaterial({
+      color: 0x152b49,
+      metalness: 0.8,
+      roughness: 0.3
+    });
+
+    const glowMaterial = new THREE.MeshBasicMaterial({
+      color: 0x35eaff
+    });
+
+    const wingShape = new THREE.Shape();
+    wingShape.moveTo(0, 1.55);
+    wingShape.lineTo(0.48, 0.15);
+    wingShape.lineTo(1.35, -0.75);
+    wingShape.lineTo(0.95, -0.92);
+    wingShape.lineTo(0, -0.45);
+    wingShape.lineTo(-0.95, -0.92);
+    wingShape.lineTo(-1.35, -0.75);
+    wingShape.lineTo(-0.48, 0.15);
+    wingShape.closePath();
+
+    const wingGeometry = new THREE.ShapeGeometry(wingShape);
+    const wings = new THREE.Mesh(wingGeometry, bodyMaterial);
+    wings.position.z = 0;
+    this.player.add(wings);
+
+    const cockpit = new THREE.Mesh(
+      new THREE.SphereGeometry(0.32, 20, 20),
+      new THREE.MeshStandardMaterial({
+        color: 0x31dfff,
+        metalness: 0.8,
+        roughness: 0.1,
+        emissive: 0x0788ff,
+        emissiveIntensity: 1.5
+      })
+    );
+    cockpit.scale.set(0.65, 1.5, 0.45);
+    cockpit.position.set(0, 0.45, 0.18);
+    this.player.add(cockpit);
+
+    const engineGeometry = new THREE.BoxGeometry(0.22, 0.6, 0.2);
+
+    for (const x of [-0.75, 0.75]) {
+      const engine = new THREE.Mesh(engineGeometry, darkMaterial);
+      engine.position.set(x, -0.55, 0.1);
+      this.player.add(engine);
+
+      const flame = new THREE.Mesh(
+        new THREE.ConeGeometry(0.15, 0.85, 12),
+        glowMaterial
+      );
+      flame.rotation.x = Math.PI;
+      flame.position.set(x, -1.05, 0.1);
+      this.player.add(flame);
+    }
+
+    this.player.position.set(0, -5.2, 0);
     this.scene.add(this.player);
   }
 
-  // ==========================================
-  // INPUT
-  // ==========================================
+  createEnemy() {
+    const enemy = new THREE.Group();
+
+    const material = new THREE.MeshStandardMaterial({
+      color: 0x9d345d,
+      metalness: 0.7,
+      roughness: 0.3,
+      emissive: 0x7d123d,
+      emissiveIntensity: 0.7
+    });
+
+    const shape = new THREE.Shape();
+    shape.moveTo(0, -1.15);
+    shape.lineTo(0.9, 0.65);
+    shape.lineTo(0.3, 0.42);
+    shape.lineTo(0, 0.8);
+    shape.lineTo(-0.3, 0.42);
+    shape.lineTo(-0.9, 0.65);
+    shape.closePath();
+
+    enemy.add(new THREE.Mesh(new THREE.ShapeGeometry(shape), material));
+
+    const core = new THREE.Mesh(
+      new THREE.SphereGeometry(0.22, 16, 16),
+      new THREE.MeshBasicMaterial({ color: 0xff547f })
+    );
+    core.position.set(0, 0.05, 0.12);
+    enemy.add(core);
+
+    const scale = 0.75 + Math.random() * 0.45;
+    enemy.scale.setScalar(scale);
+
+    enemy.position.set(
+      (Math.random() - 0.5) * 13,
+      9,
+      0
+    );
+
+    enemy.userData = {
+      speed: 2.0 + Math.random() * 1.5,
+      health: scale > 1 ? 2 : 1,
+      shootTimer: 2 + Math.random() * 2,
+      phase: Math.random() * Math.PI * 2,
+      points: scale > 1 ? 200 : 100
+    };
+
+    this.scene.add(enemy);
+    this.enemies.push(enemy);
+  }
+
+  createBullet(x, y, direction = 1, hostile = false) {
+    const color = hostile ? 0xff557d : 0x43f4ff;
+
+    const bullet = new THREE.Mesh(
+      new THREE.CapsuleGeometry(0.075, 0.35, 4, 8),
+      new THREE.MeshBasicMaterial({
+        color,
+        toneMapped: false
+      })
+    );
+
+    bullet.position.set(x, y, 0.3);
+    bullet.rotation.z = hostile ? Math.PI : 0;
+
+    this.scene.add(bullet);
+
+    const list = hostile ? this.enemyBullets : this.playerBullets;
+    list.push({
+      mesh: bullet,
+      speed: hostile ? 5 : 17 * direction,
+      hostile
+    });
+  }
+
+  createExplosion(position, color = 0x36dfff, amount = 16) {
+    for (let i = 0; i < amount; i++) {
+      const mesh = new THREE.Mesh(
+        new THREE.SphereGeometry(0.045 + Math.random() * 0.07, 6, 6),
+        new THREE.MeshBasicMaterial({
+          color,
+          transparent: true,
+          opacity: 1
+        })
+      );
+
+      mesh.position.copy(position);
+      this.scene.add(mesh);
+
+      this.particles.push({
+        mesh,
+        velocity: new THREE.Vector3(
+          (Math.random() - 0.5) * 7,
+          (Math.random() - 0.5) * 7,
+          (Math.random() - 0.5) * 2
+        ),
+        life: 0.45 + Math.random() * 0.5,
+        maxLife: 0.95
+      });
+    }
+  }
 
   bindEvents() {
-    const canvas = this.renderer.domElement;
-
     this.onKeyDown = (event) => {
       this.keys[event.code] = true;
 
       if (
-        event.code === 'Space' ||
-        event.code.startsWith('Arrow')
+        ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space']
+          .includes(event.code)
       ) {
         event.preventDefault();
       }
 
-      if (
-        event.code.startsWith('Arrow') ||
-        ['KeyW', 'KeyA', 'KeyS', 'KeyD'].includes(event.code)
-      ) {
-        this.pointerActive = false;
+      if (event.code === 'Space') {
+        this.spaceDown = true;
       }
     };
 
     this.onKeyUp = (event) => {
       this.keys[event.code] = false;
+
+      if (event.code === 'Space') {
+        this.spaceDown = false;
+      }
     };
 
     this.onPointerMove = (event) => {
-      const rect = canvas.getBoundingClientRect();
+      const rect = this.renderer.domElement.getBoundingClientRect();
 
-      this.pointer.x =
-        ((event.clientX - rect.left) / rect.width) * 2 - 1;
+      this.pointer.x = ((event.clientX - rect.left) / rect.width) * 2 - 1;
+      this.pointer.y = -((event.clientY - rect.top) / rect.height) * 2 + 1;
 
-      this.pointer.y =
-        -((event.clientY - rect.top) / rect.height) * 2 + 1;
+      this.raycaster.setFromCamera(this.pointer, this.camera);
 
-      this.pointerActive = true;
+      const hit = new THREE.Vector3();
+
+      if (this.raycaster.ray.intersectPlane(this.pointerPlane, hit)) {
+        this.pointerWorld.copy(hit);
+        this.pointerActive = true;
+      }
+
+      const crosshair = document.querySelector('#crosshair');
+      if (crosshair) {
+        crosshair.style.left = `${event.clientX}px`;
+        crosshair.style.top = `${event.clientY}px`;
+        crosshair.style.opacity = '0.8';
+      }
     };
 
     this.onPointerDown = (event) => {
-      if (event.button !== 0 && event.pointerType === 'mouse') {
-        return;
-      }
-
+      if (event.button !== 0) return;
       this.pointerDown = true;
-      canvas.setPointerCapture?.(event.pointerId);
     };
 
     this.onPointerUp = () => {
       this.pointerDown = false;
     };
 
-    this.onResize = () => {
-      this.camera.aspect =
-        window.innerWidth / window.innerHeight;
-
-      this.camera.updateProjectionMatrix();
-
-      this.renderer.setSize(
-        window.innerWidth,
-        window.innerHeight
-      );
-
-      this.renderer.setPixelRatio(
-        Math.min(window.devicePixelRatio, 2)
-      );
-
-      this.composer.setSize(
-        window.innerWidth,
-        window.innerHeight
-      );
-
-      this.bloom.setSize(
-        window.innerWidth,
-        window.innerHeight
-      );
+    this.onBlur = () => {
+      this.keys = {};
+      this.spaceDown = false;
+      this.pointerDown = false;
     };
+
+    this.onResize = () => this.resize();
 
     window.addEventListener('keydown', this.onKeyDown);
     window.addEventListener('keyup', this.onKeyUp);
+    window.addEventListener('blur', this.onBlur);
+    window.addEventListener('resize', this.onResize);
 
-    canvas.addEventListener('pointermove', this.onPointerMove);
-    canvas.addEventListener('pointerdown', this.onPointerDown);
+    this.renderer.domElement.addEventListener(
+      'pointermove',
+      this.onPointerMove
+    );
+    this.renderer.domElement.addEventListener(
+      'pointerdown',
+      this.onPointerDown
+    );
 
     window.addEventListener('pointerup', this.onPointerUp);
-    window.addEventListener('pointercancel', this.onPointerUp);
-    window.addEventListener('resize', this.onResize);
   }
 
-  // ==========================================
-  // START / RESTART
-  // ==========================================
+  resize() {
+    const width = this.container.clientWidth || window.innerWidth;
+    const height = this.container.clientHeight || window.innerHeight;
+
+    this.camera.aspect = width / height;
+    this.camera.updateProjectionMatrix();
+
+    this.renderer.setSize(width, height);
+    this.composer.setSize(width, height);
+  }
 
   start() {
-    if (this.gameOver || this.disposed) return;
-
+    this.reset();
     this.running = true;
     this.clock.getDelta();
   }
 
-  restart() {
-    if (this.disposed) return;
+  reset() {
+    this.clearObjects(this.enemies);
+    this.clearObjects(this.playerBullets);
+    this.clearObjects(this.enemyBullets);
 
-    this.clearArray(this.enemies);
-    this.clearArray(this.playerBullets);
-    this.clearArray(this.enemyBullets);
-    this.clearArray(this.particles);
+    for (const particle of this.particles) {
+      this.scene.remove(particle.mesh);
+      particle.mesh.geometry.dispose();
+      particle.mesh.material.dispose();
+    }
+    this.particles.length = 0;
 
     this.score = 0;
     this.health = 100;
-    this.kills = 0;
     this.wave = 1;
-
     this.elapsed = 0;
-    this.spawnTimer = 0;
+    this.spawnTimer = 0.8;
     this.fireTimer = 0;
     this.damageTimer = 0;
     this.shake = 0;
-
-    this.keys = {};
-    this.pointerDown = false;
-
-    this.player.position.set(0, -7, 0);
-    this.player.rotation.set(0, 0, 0);
+    this.player.position.set(0, -5.2, 0);
+    this.playerTarget.set(0, -5.2, 0);
     this.player.visible = true;
 
-    this.camera.position.copy(this.baseCameraPosition);
-
-    this.gameOver = false;
-    this.running = true;
-
     this.updateHUD();
-    this.clock.getDelta();
   }
 
-  clearArray(array) {
-    for (const item of array) {
-      // Particles are wrappers containing a mesh.
+  clearObjects(list) {
+    for (const item of list) {
       const object = item.mesh || item;
-
       this.scene.remove(object);
-      this.disposeObject(object);
-    }
 
-    array.length = 0;
-  }
-
-  disposeObject(object) {
-    if (!object || !object.traverse) return;
-
-    object.traverse((child) => {
-      if (child.geometry) {
-        child.geometry.dispose();
-      }
-
-      if (child.material) {
-        const materials = Array.isArray(child.material)
-          ? child.material
-          : [child.material];
-
-        for (const material of materials) {
-          material.dispose();
+      object.traverse?.((child) => {
+        child.geometry?.dispose();
+        if (Array.isArray(child.material)) {
+          child.material.forEach((material) => material.dispose());
+        } else {
+          child.material?.dispose();
         }
-      }
-    });
-  }
-
-  // ==========================================
-  // PLAYER MOVEMENT
-  // ==========================================
-
-  updatePlayer(dt) {
-    if (!this.player) return;
-
-    const boosting =
-      this.keys.ShiftLeft || this.keys.ShiftRight;
-
-    const speed = boosting ? 14 : 9;
-
-    let x = 0;
-    let y = 0;
-
-    if (this.keys.KeyA || this.keys.ArrowLeft) x -= 1;
-    if (this.keys.KeyD || this.keys.ArrowRight) x += 1;
-    if (this.keys.KeyW || this.keys.ArrowUp) y += 1;
-    if (this.keys.KeyS || this.keys.ArrowDown) y -= 1;
-
-    if (x !== 0 || y !== 0) {
-      this.pointerActive = false;
+      });
     }
 
-    if (this.pointerActive) {
-      this.raycaster.setFromCamera(
-        this.pointer,
-        this.camera
+    list.length = 0;
+  }
+
+  updateHUD() {
+    const scoreElement = document.querySelector('#score');
+    const waveElement = document.querySelector('#wave');
+    const healthFill = document.querySelector('#health-fill');
+    const healthText = document.querySelector('#health-text');
+    const mission = document.querySelector('#mission');
+
+    if (scoreElement) {
+      scoreElement.textContent = String(this.score).padStart(6, '0');
+    }
+
+    if (waveElement) {
+      waveElement.textContent = String(this.wave).padStart(2, '0');
+    }
+
+    if (healthFill) {
+      healthFill.style.width = `${this.health}%`;
+    }
+
+    if (healthText) {
+      healthText.textContent = `${this.health}%`;
+    }
+
+    if (mission) {
+      mission.textContent = String(this.wave).padStart(2, '0');
+    }
+  }
+
+  updatePlayer(delta) {
+    const keyboardActive =
+      this.keys.KeyW ||
+      this.keys.KeyA ||
+      this.keys.KeyS ||
+      this.keys.KeyD ||
+      this.keys.ArrowUp ||
+      this.keys.ArrowDown ||
+      this.keys.ArrowLeft ||
+      this.keys.ArrowRight;
+
+    if (keyboardActive) {
+      let x = 0;
+      let y = 0;
+
+      if (this.keys.KeyA || this.keys.ArrowLeft) x -= 1;
+      if (this.keys.KeyD || this.keys.ArrowRight) x += 1;
+      if (this.keys.KeyW || this.keys.ArrowUp) y += 1;
+      if (this.keys.KeyS || this.keys.ArrowDown) y -= 1;
+
+      const length = Math.hypot(x, y) || 1;
+      this.player.position.x += (x / length) * 8 * delta;
+      this.player.position.y += (y / length) * 8 * delta;
+    } else if (this.pointerActive) {
+      this.playerTarget.copy(this.pointerWorld);
+      this.playerTarget.x = THREE.MathUtils.clamp(
+        this.playerTarget.x,
+        -7.5,
+        7.5
+      );
+      this.playerTarget.y = THREE.MathUtils.clamp(
+        this.playerTarget.y,
+        -7.5,
+        7.5
       );
 
-      if (
-        this.raycaster.ray.intersectPlane(
-          this.aimPlane,
-          this.aimPoint
-        )
-      ) {
-        this.player.position.x +=
-          (this.aimPoint.x - this.player.position.x) *
-          Math.min(1, dt * 8);
-
-        this.player.position.y +=
-          (this.aimPoint.y - this.player.position.y) *
-          Math.min(1, dt * 8);
-      }
-    } else {
-      this.player.position.x += x * speed * dt;
-      this.player.position.y += y * speed * dt;
+      this.player.position.lerp(this.playerTarget, 1 - Math.exp(-9 * delta));
     }
-
-    const halfWidth = Math.min(
-      10,
-      9 * this.camera.aspect
-    );
 
     this.player.position.x = THREE.MathUtils.clamp(
       this.player.position.x,
-      -halfWidth,
-      halfWidth
+      -7.5,
+      7.5
     );
-
     this.player.position.y = THREE.MathUtils.clamp(
       this.player.position.y,
-      -9,
-      8
+      -7.5,
+      7.5
     );
 
-    // Banking animation
+    this.player.rotation.z = THREE.MathUtils.lerp(
+      this.player.rotation.z,
+      -this.player.position.x * 0.035,
+      delta * 5
+    );
 
-    this.player.rotation.z +=
-      (-x * 0.35 - this.player.rotation.z) *
-      Math.min(1, dt * 7);
+    this.fireTimer -= delta;
 
-    // Engine animation
-
-    this.player.userData.engine.scale.y =
-      0.8 + Math.sin(this.elapsed * 25) * 0.25;
-
-    // Shooting
-
-    const firing =
-      this.keys.Space ||
-      this.keys.KeyJ ||
-      this.pointerDown;
-
-    if (firing) {
-      this.fireTimer -= dt;
-
-      if (this.fireTimer <= 0) {
-        this.shoot();
-        this.fireTimer = 0.16;
-      }
-    } else {
-      this.fireTimer = 0;
-    }
-  }
-
-  // ==========================================
-  // PLAYER WEAPONS
-  // ==========================================
-
-  shoot() {
-    const positions = [-0.48, 0.48];
-
-    for (const offset of positions) {
-      const bullet = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.055, 0.09, 0.95, 12),
-        new THREE.MeshBasicMaterial({
-          color: 0x00eeff
-        })
+    if ((this.spaceDown || this.pointerDown) && this.fireTimer <= 0) {
+      this.createBullet(
+        this.player.position.x - 0.45,
+        this.player.position.y + 0.7
       );
+      this.createBullet(
+        this.player.position.x + 0.45,
+        this.player.position.y + 0.7
+      );
+      this.fireTimer = 0.16;
+    }
+  }
 
-      bullet.position.copy(this.player.position);
-      bullet.position.x += offset;
-      bullet.position.y += 1.35;
-      bullet.position.z += 0.2;
+  updateEnemies(delta) {
+    this.spawnTimer -= delta;
 
-      bullet.userData.velocity = 30;
-
-      this.scene.add(bullet);
-      this.playerBullets.push(bullet);
+    if (this.spawnTimer <= 0) {
+      this.createEnemy();
+      this.spawnTimer = Math.max(0.38, 1.15 - this.wave * 0.045);
     }
 
-    this.createFlash(
-      this.player.position.x,
-      this.player.position.y + 1.3,
-      0.35,
-      0x00dfff
-    );
-  }
-
-  // ==========================================
-  // ENEMIES
-  // ==========================================
-
-  spawnEnemy() {
-    const heavy = Math.random() < 0.2;
-
-    const enemy = this.createShip(
-      heavy ? 0x8c153b : 0x9e2635,
-      true
-    );
-
-    enemy.scale.setScalar(heavy ? 1.15 : 0.8);
-
-    const halfWidth = Math.min(
-      9,
-      8 * this.camera.aspect
-    );
-
-    enemy.position.set(
-      (Math.random() - 0.5) * halfWidth * 1.7,
-      11,
-      0
-    );
-
-    enemy.userData.health = heavy ? 5 : 2;
-    enemy.userData.speed = heavy ? 2.1 : 3.4;
-    enemy.userData.heavy = heavy;
-    enemy.userData.shootTimer = 1.2 + Math.random() * 2;
-    enemy.userData.time = Math.random() * 10;
-    enemy.userData.originX = enemy.position.x;
-
-    this.scene.add(enemy);
-    this.enemies.push(enemy);
-  }
-
-  updateEnemies(dt) {
     for (let i = this.enemies.length - 1; i >= 0; i--) {
       const enemy = this.enemies[i];
+      const data = enemy.userData;
 
-      enemy.userData.time += dt;
+      enemy.position.y -= data.speed * delta;
+      enemy.position.x += Math.sin(this.elapsed * 1.7 + data.phase) * delta * 1.2;
+      enemy.rotation.z = Math.sin(this.elapsed * 2 + data.phase) * 0.12;
 
-      enemy.position.y -=
-        enemy.userData.speed * dt;
+      data.shootTimer -= delta;
 
-      enemy.position.x =
-        enemy.userData.originX +
-        Math.sin(enemy.userData.time * 2) * 1.2;
-
-      enemy.rotation.z =
-        Math.sin(enemy.userData.time * 2) * 0.12;
-
-      enemy.userData.shootTimer -= dt;
-
-      if (enemy.userData.shootTimer <= 0) {
-        this.enemyShoot(enemy);
-
-        enemy.userData.shootTimer =
-          2 + Math.random() * 2;
-      }
-
-      if (enemy.position.y < -11) {
-        this.removeEnemy(i);
-        continue;
-      }
-
-      if (
-        this.distance2D(
-          enemy.position,
-          this.player.position
-        ) < 1.65
-      ) {
-        this.damagePlayer(20);
-
-        this.explode(
-          enemy.position,
-          0xff4b37,
-          18
+      if (data.shootTimer <= 0 && enemy.position.y < 6) {
+        this.createBullet(
+          enemy.position.x,
+          enemy.position.y - 0.6,
+          -1,
+          true
         );
+        data.shootTimer = 2.5 + Math.random() * 2;
+      }
 
-        this.removeEnemy(i);
+      if (enemy.position.y < -10) {
+        this.scene.remove(enemy);
+        this.enemies.splice(i, 1);
       }
     }
   }
 
-  enemyShoot(enemy) {
-    const bullet = new THREE.Mesh(
-      new THREE.SphereGeometry(0.15, 12, 12),
-      new THREE.MeshBasicMaterial({
-        color: 0xff334f
-      })
-    );
+  updateBullets(delta) {
+    for (const list of [this.playerBullets, this.enemyBullets]) {
+      for (let i = list.length - 1; i >= 0; i--) {
+        const bullet = list[i];
 
-    bullet.position.copy(enemy.position);
-
-    const direction = new THREE.Vector3()
-      .subVectors(this.player.position, enemy.position)
-      .normalize();
-
-    bullet.userData.velocity = direction.multiplyScalar(7);
-
-    this.scene.add(bullet);
-    this.enemyBullets.push(bullet);
-  }
-
-  removeEnemy(index) {
-    const enemy = this.enemies[index];
-
-    this.scene.remove(enemy);
-    this.disposeObject(enemy);
-
-    this.enemies.splice(index, 1);
-  }
-
-  // ==========================================
-  // PROJECTILES
-  // ==========================================
-
-  updateBullets(dt) {
-    // Player bullets
-
-    for (
-      let i = this.playerBullets.length - 1;
-      i >= 0;
-      i--
-    ) {
-      const bullet = this.playerBullets[i];
-
-      bullet.position.y +=
-        bullet.userData.velocity * dt;
-
-      let hit = false;
-
-      for (
-        let j = this.enemies.length - 1;
-        j >= 0;
-        j--
-      ) {
-        const enemy = this.enemies[j];
+        bullet.mesh.position.y += bullet.speed * delta;
 
         if (
-          this.distance2D(
-            bullet.position,
-            enemy.position
-          ) < 1.1
+          bullet.mesh.position.y > 11 ||
+          bullet.mesh.position.y < -11
         ) {
-          enemy.userData.health--;
+          this.scene.remove(bullet.mesh);
+          bullet.mesh.geometry.dispose();
+          bullet.mesh.material.dispose();
+          list.splice(i, 1);
+        }
+      }
+    }
+  }
 
-          this.createFlash(
-            bullet.position.x,
-            bullet.position.y,
-            0.4,
-            0x00eaff
-          );
+  updateCollisions() {
+    for (let i = this.playerBullets.length - 1; i >= 0; i--) {
+      const bullet = this.playerBullets[i];
+      let hit = false;
 
-          this.scene.remove(bullet);
-          this.disposeObject(bullet);
-          this.playerBullets.splice(i, 1);
+      for (let j = this.enemies.length - 1; j >= 0; j--) {
+        const enemy = this.enemies[j];
 
+        if (bullet.mesh.position.distanceTo(enemy.position) < 1.0) {
+          enemy.userData.health -= 1;
           hit = true;
 
+          this.createExplosion(
+            bullet.mesh.position,
+            0x45eaff,
+            4
+          );
+
           if (enemy.userData.health <= 0) {
-            this.score += enemy.userData.heavy ? 300 : 100;
-            this.kills++;
-
-            this.explode(
-              enemy.position,
-              0xff442d,
-              enemy.userData.heavy ? 40 : 22
-            );
-
-            this.removeEnemy(j);
+            this.score += enemy.userData.points;
+            this.createExplosion(enemy.position, 0xff5785, 22);
+            this.scene.remove(enemy);
+            this.enemies.splice(j, 1);
             this.updateHUD();
           }
 
@@ -913,77 +699,50 @@ export class Game {
         }
       }
 
-      if (!hit && bullet.position.y > 12) {
-        this.scene.remove(bullet);
-        this.disposeObject(bullet);
+      if (hit) {
+        this.scene.remove(bullet.mesh);
+        bullet.mesh.geometry.dispose();
+        bullet.mesh.material.dispose();
         this.playerBullets.splice(i, 1);
       }
     }
 
-    // Enemy bullets
+    if (this.damageTimer > 0) return;
 
-    for (
-      let i = this.enemyBullets.length - 1;
-      i >= 0;
-      i--
-    ) {
+    for (let i = this.enemyBullets.length - 1; i >= 0; i--) {
       const bullet = this.enemyBullets[i];
 
-      bullet.position.addScaledVector(
-        bullet.userData.velocity,
-        dt
-      );
-
-      if (
-        this.distance2D(
-          bullet.position,
-          this.player.position
-        ) < 1.0
-      ) {
+      if (bullet.mesh.position.distanceTo(this.player.position) < 0.8) {
+        this.scene.remove(bullet.mesh);
+        bullet.mesh.geometry.dispose();
+        bullet.mesh.material.dispose();
+        this.enemyBullets.splice(i, 1);
         this.damagePlayer(10);
-
-        this.scene.remove(bullet);
-        this.disposeObject(bullet);
-        this.enemyBullets.splice(i, 1);
-
-        continue;
+        break;
       }
+    }
 
-      if (
-        bullet.position.y < -12 ||
-        Math.abs(bullet.position.x) > 20
-      ) {
-        this.scene.remove(bullet);
-        this.disposeObject(bullet);
-        this.enemyBullets.splice(i, 1);
+    if (this.damageTimer > 0) return;
+
+    for (let i = this.enemies.length - 1; i >= 0; i--) {
+      const enemy = this.enemies[i];
+
+      if (enemy.position.distanceTo(this.player.position) < 1.0) {
+        this.createExplosion(enemy.position, 0xff557d, 15);
+        this.scene.remove(enemy);
+        this.enemies.splice(i, 1);
+        this.damagePlayer(20);
+        break;
       }
     }
   }
 
-  // ==========================================
-  // COLLISION
-  // ==========================================
-
-  distance2D(a, b) {
-    return Math.hypot(
-      a.x - b.x,
-      a.y - b.y
-    );
-  }
-
   damagePlayer(amount) {
-    if (this.damageTimer > 0 || this.gameOver) return;
-
     this.health = Math.max(0, this.health - amount);
-    this.damageTimer = 0.5;
-    this.shake = Math.max(this.shake, 0.4);
+    this.damageTimer = 0.65;
+    this.shake = 0.35;
 
-    this.explode(
-      this.player.position,
-      0x00bfff,
-      8
-    );
-
+    this.createExplosion(this.player.position, 0x43eaff, 12);
     this.updateHUD();
 
     if (this.health <= 0) {
@@ -991,287 +750,111 @@ export class Game {
     }
   }
 
-  // ==========================================
-  // EXPLOSIONS AND PARTICLES
-  // ==========================================
-
-  createFlash(x, y, size, color) {
-    const flash = new THREE.Mesh(
-      new THREE.SphereGeometry(size, 12, 12),
-      new THREE.MeshBasicMaterial({
-        color,
-        transparent: true,
-        opacity: 0.8
-      })
-    );
-
-    flash.position.set(x, y, 0.5);
-    this.scene.add(flash);
-
-    this.particles.push({
-      mesh: flash,
-      life: 0.12,
-      maxLife: 0.12,
-      velocity: new THREE.Vector3()
-    });
-  }
-
-  explode(position, color, count = 25) {
-    for (let i = 0; i < count; i++) {
-      const size = Math.random() * 0.12 + 0.04;
-
-      const particle = new THREE.Mesh(
-        new THREE.SphereGeometry(size, 8, 8),
-        new THREE.MeshBasicMaterial({
-          color,
-          transparent: true
-        })
-      );
-
-      particle.position.copy(position);
-
-      const velocity = new THREE.Vector3(
-        (Math.random() - 0.5) * 12,
-        (Math.random() - 0.5) * 12,
-        (Math.random() - 0.5) * 3
-      );
-
-      this.scene.add(particle);
-
-      this.particles.push({
-        mesh: particle,
-        velocity,
-        life: 0.6 + Math.random() * 0.8,
-        maxLife: 1.4
-      });
-    }
-
-    this.createFlash(
-      position.x,
-      position.y,
-      0.8,
-      color
-    );
-  }
-
-  updateParticles(dt) {
-    for (
-      let i = this.particles.length - 1;
-      i >= 0;
-      i--
-    ) {
+  updateParticles(delta) {
+    for (let i = this.particles.length - 1; i >= 0; i--) {
       const particle = this.particles[i];
 
-      particle.life -= dt;
+      particle.life -= delta;
+      particle.mesh.position.addScaledVector(particle.velocity, delta);
+      particle.velocity.multiplyScalar(0.97);
 
-      particle.mesh.position.addScaledVector(
-        particle.velocity,
-        dt
-      );
-
-      particle.velocity.multiplyScalar(
-        Math.max(0, 1 - dt * 2)
-      );
-
-      const opacity = Math.max(
-        0,
-        particle.life / particle.maxLife
-      );
-
-      particle.mesh.material.opacity = opacity;
-
-      particle.mesh.scale.setScalar(
-        Math.max(0.01, opacity)
-      );
+      const alpha = Math.max(0, particle.life / particle.maxLife);
+      particle.mesh.material.opacity = alpha;
+      particle.mesh.scale.setScalar(alpha);
 
       if (particle.life <= 0) {
         this.scene.remove(particle.mesh);
-        this.disposeObject(particle.mesh);
+        particle.mesh.geometry.dispose();
+        particle.mesh.material.dispose();
         this.particles.splice(i, 1);
       }
     }
   }
 
-  // ==========================================
-  // HUD
-  // ==========================================
+  update(delta) {
+    this.elapsed += delta;
+    this.damageTimer = Math.max(0, this.damageTimer - delta);
+    this.shake = Math.max(0, this.shake - delta);
 
-  updateHUD() {
-    document.getElementById('score').textContent =
-      String(this.score).padStart(6, '0');
+    this.updatePlayer(delta);
+    this.updateEnemies(delta);
+    this.updateBullets(delta);
+    this.updateCollisions();
+    this.updateParticles(delta);
 
-    document.getElementById('kills').textContent =
-      String(this.kills).padStart(3, '0');
-
-    document.getElementById('wave').textContent =
-      String(this.wave).padStart(2, '0');
-
-    document.getElementById('health-text').textContent =
-      `${this.health}%`;
-
-    document.getElementById('health-fill').style.width =
-      `${this.health}%`;
-
-    document.getElementById('health-fill').style.background =
-      this.health <= 30
-        ? 'linear-gradient(90deg, #ff173f, #ff743b)'
-        : 'linear-gradient(90deg, #008cff, #00f5ff)';
-  }
-
-  // ==========================================
-  // GAME OVER
-  // ==========================================
-
-  endGame() {
-    this.running = false;
-    this.gameOver = true;
-
-    document.getElementById('final-score').textContent =
-      String(this.score).padStart(6, '0');
-
-    document.getElementById('game-over').classList.remove('hidden');
-  }
-
-  // ==========================================
-  // WORLD UPDATE
-  // ==========================================
-
-  updateWorld(dt) {
-    this.elapsed += dt;
-
-    this.stars.rotation.z += dt * 0.002;
-    this.planet.rotation.y += dt * 0.04;
-    this.nebula.rotation.z += dt * 0.003;
-
-    for (const asteroid of this.decorations) {
-      asteroid.rotation.x += dt * 0.08;
-      asteroid.rotation.y += dt * 0.05;
+    if (this.starField) {
+      this.starField.rotation.z += delta * 0.003;
     }
 
-    const newWave = 1 + Math.floor(this.elapsed / 35);
+    if (this.planet) {
+      this.planet.rotation.y += delta * 0.035;
+    }
 
-    if (newWave !== this.wave) {
-      this.wave = newWave;
+    if (this.elapsed > this.wave * 18) {
+      this.wave += 1;
       this.updateHUD();
     }
+
+    const baseX = 0;
+    const baseY = 0;
+
+    this.camera.position.x = baseX + (Math.random() - 0.5) * this.shake;
+    this.camera.position.y = baseY + (Math.random() - 0.5) * this.shake;
   }
 
-  // ==========================================
-  // MAIN UPDATE
-  // ==========================================
+  endGame() {
+    if (!this.running) return;
 
-  update(dt) {
-    this.updateWorld(dt);
+    this.running = false;
+    this.player.visible = false;
+    this.createExplosion(this.player.position, 0x4deaff, 45);
 
-    // Damage blinking
-
-    if (this.damageTimer > 0) {
-      this.damageTimer -= dt;
-
-      this.player.visible =
-        Math.floor(this.damageTimer * 20) % 2 === 0;
-    } else {
-      this.player.visible = true;
-    }
-
-    this.updatePlayer(dt);
-
-    // Camera shake decays smoothly
-
-    this.shake = Math.max(0, this.shake - dt * 2.5);
-
-    this.camera.position.copy(this.baseCameraPosition);
-
-    if (this.shake > 0) {
-      this.camera.position.x +=
-        (Math.random() - 0.5) * this.shake;
-
-      this.camera.position.y +=
-        (Math.random() - 0.5) * this.shake;
-    }
-
-    // Enemy spawning
-
-    this.spawnTimer -= dt;
-
-    const spawnInterval = Math.max(
-      0.45,
-      1.8 - this.wave * 0.09
-    );
-
-    if (this.spawnTimer <= 0) {
-      this.spawnEnemy();
-
-      if (this.wave >= 3 && Math.random() < 0.3) {
-        this.spawnEnemy();
-      }
-
-      this.spawnTimer = spawnInterval;
-    }
-
-    this.updateEnemies(dt);
-    this.updateBullets(dt);
-    this.updateParticles(dt);
+    this.onGameOver?.(this.score);
   }
-
-  // ==========================================
-  // RENDER LOOP
-  // ==========================================
 
   animate() {
-    if (this.disposed) return;
+    if (this.destroyed) return;
 
-    this.animationId = requestAnimationFrame(
-      () => this.animate()
-    );
+    requestAnimationFrame(() => this.animate());
 
-    const dt = Math.min(this.clock.getDelta(), 0.04);
+    const delta = Math.min(this.clock.getDelta(), 0.04);
 
-    if (this.running && !this.gameOver) {
-      this.update(dt);
+    if (this.running) {
+      this.update(delta);
+    } else {
+      this.updateParticles(delta);
+      this.camera.position.x *= 0.9;
+      this.camera.position.y *= 0.9;
     }
 
     this.composer.render();
   }
 
-  // ==========================================
-  // CLEANUP
-  // ==========================================
-
-  dispose() {
-    if (this.disposed) return;
-
-    this.disposed = true;
+  destroy() {
+    this.destroyed = true;
     this.running = false;
-
-    cancelAnimationFrame(this.animationId);
 
     window.removeEventListener('keydown', this.onKeyDown);
     window.removeEventListener('keyup', this.onKeyUp);
+    window.removeEventListener('blur', this.onBlur);
     window.removeEventListener('resize', this.onResize);
     window.removeEventListener('pointerup', this.onPointerUp);
-    window.removeEventListener('pointercancel', this.onPointerUp);
 
     this.renderer.domElement.removeEventListener(
       'pointermove',
       this.onPointerMove
     );
-
     this.renderer.domElement.removeEventListener(
       'pointerdown',
       this.onPointerDown
     );
 
-    this.clearArray(this.enemies);
-    this.clearArray(this.playerBullets);
-    this.clearArray(this.enemyBullets);
-    this.clearArray(this.particles);
-
-    this.disposeObject(this.scene);
-
-    this.composer.dispose();
     this.renderer.dispose();
+    this.composer.dispose();
+    this.scene.clear();
 
-    this.renderer.domElement.remove();
+    if (this.renderer.domElement.parentNode === this.container) {
+      this.container.removeChild(this.renderer.domElement);
+    }
   }
 }
