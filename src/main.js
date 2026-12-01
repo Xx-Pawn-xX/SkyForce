@@ -1,21 +1,32 @@
-
 import './style.css';
 import { Game } from './game.js';
 
-const container = document.getElementById('game-container');
+const startScreen = document.querySelector('#start-screen');
+const gameOverScreen = document.querySelector('#game-over-screen');
+const startButton = document.querySelector('#start-button');
+const restartButton = document.querySelector('#restart-button');
 
-const game = new Game(container);
+const game = new Game({
+  container: document.querySelector('#game-canvas'),
+  onGameOver(score) {
+    document.querySelector('#final-score').textContent =
+      String(score).padStart(6, '0');
 
-document.getElementById('start-button').addEventListener('click', () => {
-  document.getElementById('start-screen').classList.add('hidden');
+    gameOverScreen.classList.remove('hidden');
+  }
+});
+
+startButton.addEventListener('click', () => {
+  startScreen.classList.add('hidden');
+  gameOverScreen.classList.add('hidden');
   game.start();
 });
 
-document.getElementById('restart-button').addEventListener('click', () => {
-  document.getElementById('game-over').classList.add('hidden');
-  game.restart();
+restartButton.addEventListener('click', () => {
+  gameOverScreen.classList.add('hidden');
+  game.start();
 });
 
 window.addEventListener('beforeunload', () => {
-  game.dispose();
+  game.destroy();
 });
