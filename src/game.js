@@ -340,7 +340,7 @@ export class Game {
     const list = hostile ? this.enemyBullets : this.playerBullets;
     list.push({
       mesh: bullet,
-      speed: hostile ? 5 : 17 * direction,
+      speed: hostile ? -5 : 17 * direction,
       hostile
     });
   }
